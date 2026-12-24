@@ -36,13 +36,6 @@ Actions → Variables), so they are not in the code: `GD_HOST`, `GD_WORKSPACE`, 
 
 The server binds to 127.0.0.1 only. It hands the API token to the browser for the iframe, so keep it local.
 
-### Programs overview
-
-When the app's workspace is one of the programs in `web/src/Overview.tsx` (LJI: `gooddata_test` retail and
-`aviation_poc_northstar` aviation), the menu gets a **Programs overview** option (`#/overview`): custom KPI tiles with
-sparklines and YoY deltas for both programs, and a "programs side by side" comparison, all computed through the
-execution API. The visitor needs access to both workspaces.
-
 ## Reusing it in your own frontend
 
 | Piece | Where | Framework |
