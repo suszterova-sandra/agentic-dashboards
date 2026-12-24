@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { STATIC, dashboardUrl, detectAuth, gd, getAuth, installEmbedHandshake, loadConfig, loginUrl, saveToken, signOut, type AppConfig } from "./api";
 import { AgenticSummary } from "./AgenticSummary";
 import { ChatbotProvider, useChatbot } from "./Chatbot";
+import { Overview, hasOverview } from "./Overview";
 
 interface Dashboard {
   id: string;
@@ -11,6 +12,7 @@ interface Dashboard {
 const APP_TITLE = import.meta.env.VITE_APP_TITLE || "Agentic Dashboards";
 const INITIALS = APP_TITLE.split(/\s+/).map((w: string) => w[0]).join("").slice(0, 2).toUpperCase();
 
+const OVERVIEW = "overview";
 const fromHash = () => decodeURIComponent(location.hash.replace(/^#\/?/, ""));
 
 export function App() {
@@ -52,7 +54,7 @@ function Portal({ cfg }: { cfg: AppConfig }) {
           .map((d: any) => ({ id: d.id, title: d.attributes.title || d.id }))
           .sort((a: Dashboard, b: Dashboard) => a.title.localeCompare(b.title, undefined, { numeric: true }));
         setDashboards(list);
-        setCurrent((cur) => (list.some((d) => d.id === cur) ? cur : list.find((d) => d.id === cfg.defaultDashboard)?.id || list[0]?.id || ""));
+        setCurrent((cur) => (list.some((d) => d.id === cur) || (cur === OVERVIEW && hasOverview(cfg.workspace)) ? cur : list.find((d) => d.id === cfg.defaultDashboard)?.id || list[0]?.id || ""));
       })
       .catch((e) => setError(e.message));
     const onHash = () => setCurrent(fromHash());
@@ -65,6 +67,7 @@ function Portal({ cfg }: { cfg: AppConfig }) {
   }, [current]);
 
   const dash = dashboards.find((d) => d.id === current);
+  const showOverview = current === OVERVIEW && hasOverview(cfg.workspace);
 
   // the assistant answers with the open dashboard as context
   useEffect(() => {
@@ -92,6 +95,14 @@ function Portal({ cfg }: { cfg: AppConfig }) {
             Sign out
           </button>
         )}
+        {hasOverview(cfg.workspace) && (
+          <>
+            <div className="nav-label">Portfolio</div>
+            <button className={`nav-item ${showOverview ? "active" : ""}`} onClick={() => setCurrent(OVERVIEW)}>
+              Programs overview
+            </button>
+          </>
+        )}
         <div className="nav-label">Dashboards</div>
         {dashboards.map((d) => (
           <button key={d.id} className={`nav-item ${d.id === current ? "active" : ""}`} onClick={() => setCurrent(d.id)}>
@@ -101,6 +112,7 @@ function Portal({ cfg }: { cfg: AppConfig }) {
       </aside>
       <main className="content">
         {error && <div className="error-box">{error}</div>}
+        {showOverview && <Overview appWorkspace={cfg.workspace} openDashboard={setCurrent} />}
         {dash && (
           <>
             <div className="page-head">

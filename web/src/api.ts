@@ -65,9 +65,10 @@ const authInit = (a: Auth | null): RequestInit => (a?.kind === "session" ? { cre
 
 // ------------------------------------------------------------------ API calls
 
-export async function gd<T = any>(path: string, init: RequestInit = {}): Promise<T> {
+/** Raw call to GoodData (as the visitor on a static host, through the local proxy otherwise). */
+export function gdFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const url = STATIC ? STATIC_CONFIG.host + path : "/gd" + path;
-  const res = await fetch(url, {
+  return fetch(url, {
     ...init,
     ...(STATIC ? authInit(auth) : {}),
     headers: {
@@ -77,6 +78,10 @@ export async function gd<T = any>(path: string, init: RequestInit = {}): Promise
       ...(init.headers || {}),
     },
   });
+}
+
+export async function gd<T = any>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await gdFetch(path, init);
   if (!res.ok) throw new GdError(res.status, `${res.status} ${(await res.text().catch(() => "")).slice(0, 300)}`);
   return res.json();
 }
