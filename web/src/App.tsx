@@ -103,7 +103,9 @@ function Portal({ cfg }: { cfg: AppConfig }) {
     // the publisher's dashboards are the official ones; anything else the user sees is theirs or shared with them
     // a user who can't open the default dashboard (e.g. a viewer given a few dashboards) has no official list:
     // everything they see was shared with them
-    const publisher = PUBLISHER || all.find((d) => d.id === cfg.defaultDashboard)?.createdBy;
+    // the default dashboard, or its first tab once it was split into tab dashboards (<id>_t0)
+    const defaultDash = all.find((d) => d.id === cfg.defaultDashboard) || all.find((d) => d.id === `${cfg.defaultDashboard}_t0`);
+    const publisher = PUBLISHER || defaultDash?.createdBy;
     const sharing = async (d: Dashboard) => {
       const p = await gd(`/api/v1/actions/workspaces/${cfg.workspace}/analyticalDashboards/${d.id}/permissions`).catch(() => null);
       if (!p) return undefined;
@@ -131,8 +133,7 @@ function Portal({ cfg }: { cfg: AppConfig }) {
     const visible = (list.filter(Boolean) as Dashboard[])
       .filter((d) => !d.tags.includes(SPLIT_TAG))
       .sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }));
-    const parent = all.find((d) => d.id === cfg.defaultDashboard);
-    const start = parent?.tags.includes(SPLIT_TAG) ? visible.filter((d) => groupOf(d) === parent.title).sort(byId)[0]?.id : parent?.id;
+    const start = defaultDash?.tags.includes(SPLIT_TAG) ? visible.filter((d) => groupOf(d) === defaultDash.title).sort(byId)[0]?.id : defaultDash?.id;
     setDashboards(visible);
     setCurrent((cur) =>
       (cur === HOME && analyze) || cur === BRIEFING || cur.startsWith(SUMMARY_PREFIX) || visible.some((d) => d.id === cur)
@@ -261,7 +262,7 @@ function Portal({ cfg }: { cfg: AppConfig }) {
               <div className="tab-switch" role="tablist" aria-label={`${currentGroup}: tabs`}>
                 {members.map((m) => (
                   <button key={m.id} role="tab" aria-selected={m.id === current} className={m.id === current ? "on" : ""} onClick={() => setCurrent(m.id)}>
-                    {m.title}
+                    {m.title.startsWith(`${currentGroup} · `) ? m.title.slice(currentGroup.length + 3) : m.title}
                   </button>
                 ))}
                 {canAI && members.length > 1 && (

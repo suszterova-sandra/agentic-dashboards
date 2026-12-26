@@ -83,7 +83,11 @@ export async function loadCatalog(ws: string, fallbackTemplate: string): Promise
   const sources = all
     .filter((d) => (d.attributes.tags || []).includes(CATALOG_TAG))
     .sort((a, b) => a.attributes.title.localeCompare(b.attributes.title, undefined, { numeric: true }));
-  let template = all.find((d) => d.id === TEMPLATE) || all.find((d) => d.id === fallbackTemplate) || sources[0];
+  let template =
+    all.find((d) => d.id === TEMPLATE) ||
+    all.find((d) => d.id === fallbackTemplate) ||
+    all.find((d) => d.id === `${fallbackTemplate}_t0`) || // the default dashboard split into tab dashboards
+    sources[0];
   // a dashboard split into tab dashboards: start from its first tab
   if (template && (template.attributes.tags || []).includes("split-into-tabs")) {
     const group = `group:${template.attributes.title}`;
