@@ -207,7 +207,7 @@ function Portal({ cfg }: { cfg: AppConfig }) {
             ✦ Today's briefing
           </button>
         )}
-        <div className="nav-label">Dashboards</div>
+        {(sheets.length > 0 || dashboards.some((d) => d.group === "official")) && <div className="nav-label">Dashboards</div>}
         {sheets.length > 0 && (
           <button className={`nav-item ${inSheets ? "active" : ""}`} onClick={() => setCurrent(sheets[0].id)}>
             ▦ {SHEETS_TAG} <span className="nav-count">{sheets.length}</span>
