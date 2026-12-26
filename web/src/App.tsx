@@ -66,14 +66,20 @@ function Portal({ cfg }: { cfg: AppConfig }) {
   const chatbot = useChatbot();
   const [dashboards, setDashboards] = useState<Dashboard[]>([]);
   const [homeShared, setHomeShared] = useState<boolean | null>(null);
+  // the user's workspace permissions: a view-only user gets no "My home" (needs ANALYZE) and no AI (USE_AI_ASSISTANT)
+  const [perms, setPerms] = useState<string[] | null>(null);
   const [current, setCurrent] = useState<string>(fromHash());
   const [error, setError] = useState<string | null>(null);
 
   const loadDashboards = async () => {
-    const [r, me] = await Promise.all([
+    const [r, me, ws] = await Promise.all([
       gd(`/api/v1/entities/workspaces/${cfg.workspace}/analyticalDashboards?size=200&include=createdBy&metaInclude=permissions`),
       currentProfile(),
+      gd(`/api/v1/entities/workspaces/${cfg.workspace}?metaInclude=permissions`).catch(() => null),
     ]);
+    const p: string[] | null = ws?.data?.meta?.permissions || null;
+    setPerms(p);
+    const analyze = !p || p.includes("ANALYZE") || p.includes("MANAGE");
     const users = new Map<string, string>(
       (r.included || []).map((u: any) => [u.id, [u.attributes?.firstname, u.attributes?.lastname].filter(Boolean).join(" ") || u.id]),
     );
@@ -91,7 +97,11 @@ function Portal({ cfg }: { cfg: AppConfig }) {
       };
     });
     // the publisher's dashboards are the official ones; anything else the user sees is theirs or shared with them
-    const publisher = PUBLISHER || all.find((d) => d.id === cfg.defaultDashboard)?.createdBy;
+    // (a viewer may not see the default dashboard: then the author of most of what they see)
+    const counts = new Map<string, number>();
+    all.forEach((d) => d.createdBy && d.createdBy !== me.userId && counts.set(d.createdBy, (counts.get(d.createdBy) || 0) + 1));
+    const publisher =
+      PUBLISHER || all.find((d) => d.id === cfg.defaultDashboard)?.createdBy || [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
     const sharing = async (d: Dashboard) => {
       const p = await gd(`/api/v1/actions/workspaces/${cfg.workspace}/analyticalDashboards/${d.id}/permissions`).catch(() => null);
       if (!p) return undefined;
@@ -119,7 +129,7 @@ function Portal({ cfg }: { cfg: AppConfig }) {
     const visible = (list.filter(Boolean) as Dashboard[]).sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }));
     setDashboards(visible);
     setCurrent((cur) =>
-      [HOME, BRIEFING, SHEETS_SUMMARY].includes(cur) || visible.some((d) => d.id === cur)
+      (cur === HOME && analyze) || [BRIEFING, SHEETS_SUMMARY].includes(cur) || visible.some((d) => d.id === cur)
         ? cur
         : visible.find((d) => d.id === cfg.defaultDashboard)?.id || visible[0]?.id || "",
     );
@@ -162,6 +172,8 @@ function Portal({ cfg }: { cfg: AppConfig }) {
   const dash: Dashboard | undefined =
     current === HOME ? (home.home ? { id: home.home.id, title: "My home", tags: [HOME_TAG], tabs: [] } : undefined) : dashboards.find((d) => d.id === current);
 
+  const canAnalyze = !perms || perms.includes("ANALYZE") || perms.includes("MANAGE");
+  const canAI = !perms || perms.includes("USE_AI_ASSISTANT") || perms.includes("MANAGE");
   const sheets = dashboards.filter((d) => d.tags.includes(SHEETS_TAG)).sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
   const inSheets = current === SHEETS_SUMMARY || sheets.some((s) => s.id === current);
   const toggleChat = () => (chatbot.isOpen ? chatbot.close() : chatbot.open());
@@ -172,7 +184,7 @@ function Portal({ cfg }: { cfg: AppConfig }) {
   }, [dash?.id]);
 
   return (
-    <div className={`shell ${chatbot.isOpen ? "chat-open" : ""}`}>
+    <div className={`shell ${chatbot.isOpen ? "chat-open" : ""} ${canAI ? "" : "no-ai"}`}>
       <aside className="nav">
         <div className="brand">
           <span className="logo">{INITIALS}</span>
@@ -182,12 +194,14 @@ function Portal({ cfg }: { cfg: AppConfig }) {
           </div>
         </div>
         {STATIC ? <ViewAs profile={home.profile ?? null} /> : home.profile && <div className="nav-user">Signed in as <b>{home.profile.name}</b></div>}
-        <div className="nav-label">Personal</div>
-        <button className={`nav-item ${current === HOME ? "active" : ""}`} onClick={() => setCurrent(HOME)}>
-          ★ My home
-          {homeShared !== null && <span className={`nav-badge ${homeShared ? "shared" : ""}`}>{homeShared ? "Shared" : "Private"}</span>}
-        </button>
-        {dashboards.some((d) => d.tags.includes(BRIEFING_TAG)) && (
+        {(canAnalyze || (canAI && dashboards.some((d) => d.tags.includes(BRIEFING_TAG)))) && <div className="nav-label">Personal</div>}
+        {canAnalyze && (
+          <button className={`nav-item ${current === HOME ? "active" : ""}`} onClick={() => setCurrent(HOME)}>
+            ★ My home
+            {homeShared !== null && <span className={`nav-badge ${homeShared ? "shared" : ""}`}>{homeShared ? "Shared" : "Private"}</span>}
+          </button>
+        )}
+        {canAI && dashboards.some((d) => d.tags.includes(BRIEFING_TAG)) && (
           <button className={`nav-item ${current === BRIEFING ? "active" : ""}`} onClick={() => setCurrent(BRIEFING)}>
             ✦ Today's briefing
           </button>
@@ -255,9 +269,9 @@ function Portal({ cfg }: { cfg: AppConfig }) {
                   {s.title}
                 </button>
               ))}
-              <button role="tab" aria-selected={current === SHEETS_SUMMARY} className={`sheet-tab ai ${current === SHEETS_SUMMARY ? "on" : ""}`} onClick={() => setCurrent(SHEETS_SUMMARY)}>
+              {canAI && <button role="tab" aria-selected={current === SHEETS_SUMMARY} className={`sheet-tab ai ${current === SHEETS_SUMMARY ? "on" : ""}`} onClick={() => setCurrent(SHEETS_SUMMARY)}>
                 ✦ Summary of all sheets
-              </button>
+              </button>}
             </div>
           </>
         )}
@@ -287,14 +301,14 @@ function Portal({ cfg }: { cfg: AppConfig }) {
                 </button>
               </div>
             )}
-            <AgenticSummary
+            {canAI && <AgenticSummary
               key={`${dash.id}-${homeVersion}`}
               ws={cfg.workspace}
               dashboardId={dash.id}
               dashboardTitle={dash.title}
               tabs={dash.tabs}
               openUrl={`${cfg.host}/dashboards/#/workspace/${cfg.workspace}/dashboard/${dash.id}`}
-            />
+            />}
             <DashboardFrame key={`f-${dash.id}-${homeVersion}`} url={dashboardUrl(cfg.host, cfg.workspace, dash.id)} title={dash.title} />
           </>
         )}
