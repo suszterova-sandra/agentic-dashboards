@@ -118,7 +118,11 @@ function Portal({ cfg }: { cfg: AppConfig }) {
       all
         .filter((d) => !(d.tags.includes(HOME_TAG) && d.createdBy === me.userId)) // own home: "My home"
         .map(async (d): Promise<Dashboard | null> => {
-          if (d.createdBy === me.userId) return { ...d, group: "mine", private: ((await sharing(d))?.others ?? 0) === 0 };
+          if (d.createdBy === me.userId) {
+            const priv = ((await sharing(d))?.others ?? 0) === 0;
+            // the publisher's own shared dashboards are the official ones, not "mine"
+            return { ...d, group: me.userId === publisher && !priv ? "official" : "mine", private: priv };
+          }
           if (d.createdBy && d.createdBy !== publisher) {
             // a viewer sees only what was shared with them; an admin (can share) sees everything, so check the grants
             if (d.canShare) {
