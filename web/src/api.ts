@@ -56,6 +56,7 @@ const setActive = (value: string) => {
 
 /** Static mode: the tab's chosen persona if its token still works, else a GoodData login session, else null. */
 export async function detectAuth(): Promise<Auth | null> {
+  await seedBuiltIn();
   // ?as=<userId> opens a tab as that persona
   const url = new URL(window.location.href);
   const as = url.searchParams.get("as");
@@ -79,19 +80,40 @@ export async function detectAuth(): Promise<Auth | null> {
   return (auth = null);
 }
 
-/** Checks the token, remembers it as a persona (named from GoodData) and makes it this tab's user. */
-export async function saveToken(token: string): Promise<boolean> {
-  const a: Auth = { kind: "token", token: token.trim() };
+// Demo users built into the site (VITE_GD_VIEW_TOKENS, from the GD_VIEW_TOKENS repository secret): listed in
+// "View as" for every visitor. Anyone who opens the site can read these tokens, so give those users view access
+// to a few dashboards only.
+const BUILT_IN: string[] = (import.meta.env.VITE_GD_VIEW_TOKENS || "").split(/[\s,]+/).filter(Boolean);
+export const isBuiltIn = (p: Persona) => BUILT_IN.includes(p.token);
+
+async function personaFor(token: string): Promise<Persona | null> {
+  const a: Auth = { kind: "token", token };
   const p = await profile(a);
-  if (!p) return false;
+  if (!p) return null;
   const u = await fetch(`${STATIC_CONFIG.host}/api/v1/entities/users/${encodeURIComponent(p.userId)}`, { cache: "no-store", headers: authHeaders(a) })
     .then((r) => (r.ok ? r.json() : null))
     .catch(() => null);
   const at = u?.data?.attributes || {};
-  const name = [at.firstname, at.lastname].filter(Boolean).join(" ") || at.email || p.name || p.userId;
-  savePersonas([...listPersonas().filter((x) => x.userId !== p.userId), { userId: p.userId, name, token: a.token }]);
-  setActive(a.token);
-  auth = a;
+  return { userId: p.userId, name: [at.firstname, at.lastname].filter(Boolean).join(" ") || at.email || p.name || p.userId, token };
+}
+
+const remember = (p: Persona) => savePersonas([...listPersonas().filter((x) => x.userId !== p.userId), p]);
+
+async function seedBuiltIn() {
+  const known = listPersonas();
+  for (const t of BUILT_IN.filter((t) => !known.some((x) => x.token === t))) {
+    const p = await personaFor(t);
+    if (p) remember(p);
+  }
+}
+
+/** Checks the token, remembers it as a persona (named from GoodData) and makes it this tab's user. */
+export async function saveToken(token: string): Promise<boolean> {
+  const p = await personaFor(token.trim());
+  if (!p) return false;
+  remember(p);
+  setActive(p.token);
+  auth = { kind: "token", token: p.token };
   return true;
 }
 
@@ -113,7 +135,7 @@ export function removePersona(userId: string) {
 /** Forget this tab's token (and its persona); with a GoodData login, the next load uses that login. */
 export function signOut() {
   const t = activeChoice();
-  if (t) savePersonas(listPersonas().filter((x) => x.token !== t));
+  if (t && !BUILT_IN.includes(t)) savePersonas(listPersonas().filter((x) => x.token !== t));
   sessionStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(TOKEN_KEY);
   auth = null;

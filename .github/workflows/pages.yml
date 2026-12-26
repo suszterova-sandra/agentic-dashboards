@@ -1,4 +1,5 @@
-# Builds the app as a static site (no backend, no token in the build) and publishes it on GitHub Pages.
+# Builds the app as a static site (no backend) and publishes it on GitHub Pages. The only token in the build is
+# the optional demo user's (secret GD_VIEW_TOKENS).
 # One-time: repository Settings -> Pages -> Source: "GitHub Actions".
 # Visitors sign in with their own GoodData account (or paste their own API token).
 # The Pages origin (https://<user>.github.io) must be in the GoodData organization's allowed origins.
@@ -42,6 +43,9 @@ jobs:
           VITE_GD_DATE_DATASETS: ${{ vars.GD_DATE_DATASETS }}
           VITE_GD_METRIC_PREFIX: ${{ vars.GD_METRIC_PREFIX }}
           VITE_APP_TITLE: ${{ vars.APP_TITLE }}
+          # demo users listed in "View as" for every visitor (API tokens, comma-separated). They end up in the
+          # public site, so those users should only have view access to a few dashboards.
+          VITE_GD_VIEW_TOKENS: ${{ secrets.GD_VIEW_TOKENS }}
           VITE_BASE: /${{ github.event.repository.name }}/
           NODE_OPTIONS: --max-old-space-size=4096
       - run: cp dist/index.html dist/404.html

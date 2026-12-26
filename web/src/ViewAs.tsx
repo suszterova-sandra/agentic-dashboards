@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { getAuth, listPersonas, removePersona, saveToken, signOut, switchPersona, type Persona } from "./api";
+import { getAuth, isBuiltIn, listPersonas, removePersona, saveToken, signOut, switchPersona, type Persona } from "./api";
 import type { Profile } from "./home";
 
 /**
@@ -67,9 +67,13 @@ export function ViewAs({ profile }: { profile: Profile | null }) {
                 <button className="viewas-icon" title="Open in a new tab as this user" onClick={() => newTab(p.userId)}>
                   ↗
                 </button>
-                <button className="viewas-icon" title="Remove this user from this browser" onClick={() => (removePersona(p.userId), current ? location.reload() : setPersonas(listPersonas()))}>
-                  ×
-                </button>
+                {isBuiltIn(p) ? (
+                  <span className="viewas-tag" title="Demo user built into this site">demo</span>
+                ) : (
+                  <button className="viewas-icon" title="Remove this user from this browser" onClick={() => (removePersona(p.userId), current ? location.reload() : setPersonas(listPersonas()))}>
+                    ×
+                  </button>
+                )}
               </div>
             );
           })}
@@ -101,7 +105,7 @@ export function ViewAs({ profile }: { profile: Profile | null }) {
                 location.reload();
               }}
             >
-              Sign out and forget this user
+              {personas.some((p) => isBuiltIn(p) && p.userId === profile?.userId) ? "Sign out" : "Sign out and forget this user"}
             </button>
           )}
           <div className="viewas-foot">Tokens stay in this browser only. Each tab can view as a different user.</div>

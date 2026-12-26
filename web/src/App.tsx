@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { STATIC, dashboardUrl, detectAuth, gd, installEmbedHandshake, loadConfig, loginUrl, saveToken, type AppConfig } from "./api";
+import { STATIC, dashboardUrl, detectAuth, gd, installEmbedHandshake, loadConfig, isBuiltIn, listPersonas, loginUrl, saveToken, switchPersona, type AppConfig } from "./api";
 import { AgenticSummary } from "./AgenticSummary";
 import { ChatbotProvider, useChatbot } from "./Chatbot";
 import { CATALOG_TAG, HOME_TAG, currentProfile, homeId } from "./home";
@@ -378,6 +378,26 @@ function SignIn({ host, onDone }: { host: string; onDone: () => void }) {
         <a className="btn primary" href={loginUrl()}>
           Sign in with GoodData
         </a>
+        {listPersonas().filter(isBuiltIn).length > 0 && (
+          <>
+            <div className="or">or try it as a demo user</div>
+            {listPersonas()
+              .filter(isBuiltIn)
+              .map((p) => (
+                <button
+                  key={p.userId}
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    switchPersona(p.userId);
+                    location.reload();
+                  }}
+                >
+                  View as {p.name}
+                </button>
+              ))}
+          </>
+        )}
         <div className="or">or use an API token</div>
         <input type="password" placeholder="GoodData API token" value={token} onChange={(e) => setToken(e.target.value)} autoComplete="off" />
         <button className="btn" disabled={!token.trim() || busy}>
