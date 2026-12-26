@@ -216,3 +216,6 @@ h1 { font-size: 22px; margin: 0 0 14px; }
 .sheet-tab.ai { margin-left: auto; }
 .page-head.compact { margin-bottom: 10px; }
 .nav-count { float: right; font-size: 11px; opacity: 0.6; }
+.nav-badge { float: right; font-size: 10.5px; padding: 1px 7px; border-radius: 999px; background: rgba(255,255,255,0.08); color: #9AA1AC; }
+.nav-badge.shared { background: rgba(0,191,194,0.18); color: #7FE3E4; }
+.nav-refresh { float: right; background: transparent; border: 0; color: inherit; opacity: 0.7; cursor: pointer; font-size: 12px; padding: 0 2px; }

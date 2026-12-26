@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { STATIC, dashboardUrl, detectAuth, gd, getAuth, installEmbedHandshake, loadConfig, loginUrl, saveToken, signOut, type AppConfig } from "./api";
 import { AgenticSummary } from "./AgenticSummary";
 import { ChatbotProvider, useChatbot } from "./Chatbot";
-import { CATALOG_TAG, HOME_TAG } from "./home";
+import { CATALOG_TAG, HOME_TAG, currentProfile } from "./home";
 import { TagBriefing } from "./Briefing";
 import { MyHomeEditor, useMyHome } from "./MyHome";
 
@@ -11,6 +11,11 @@ interface Dashboard {
   title: string;
   tags: string[];
   tabs: { id: string; title: string }[];
+  createdBy?: string;
+  canShare?: boolean;
+  /** official = the publisher's; mine = created by the user (private until shared); shared = a colleague shared it */
+  group?: "official" | "mine" | "shared";
+  private?: boolean;
 }
 
 const HOME = "my-home";
@@ -22,6 +27,8 @@ const BRIEFING_TAG = import.meta.env.VITE_GD_BRIEFING_TAG || CATALOG_TAG;
 // sheets shared with them (VITE_GD_SHEETS_TAG)
 const SHEETS_TAG = import.meta.env.VITE_GD_SHEETS_TAG || "Loyalty Program";
 const SHEETS_SUMMARY = "sheets-summary";
+// who publishes the official dashboards (user id); default: whoever created the default dashboard
+const PUBLISHER = import.meta.env.VITE_GD_PUBLISHER || "";
 
 const APP_TITLE = import.meta.env.VITE_APP_TITLE || "Agentic Dashboards";
 const INITIALS = APP_TITLE.split(/\s+/).map((w: string) => w[0]).join("").slice(0, 2).toUpperCase();
@@ -57,29 +64,79 @@ export function App() {
 function Portal({ cfg }: { cfg: AppConfig }) {
   const chatbot = useChatbot();
   const [dashboards, setDashboards] = useState<Dashboard[]>([]);
+  const [homeShared, setHomeShared] = useState<boolean | null>(null);
   const [current, setCurrent] = useState<string>(fromHash());
   const [error, setError] = useState<string | null>(null);
 
+  const loadDashboards = async () => {
+    const [r, me] = await Promise.all([
+      gd(`/api/v1/entities/workspaces/${cfg.workspace}/analyticalDashboards?size=200&include=createdBy&metaInclude=permissions`),
+      currentProfile(),
+    ]);
+    const users = new Map<string, string>(
+      (r.included || []).map((u: any) => [u.id, [u.attributes?.firstname, u.attributes?.lastname].filter(Boolean).join(" ") || u.id]),
+    );
+    const all: Dashboard[] = r.data.map((d: any) => {
+      const createdBy = d.relationships?.createdBy?.data?.id;
+      const home = (d.attributes.tags || []).includes(HOME_TAG);
+      return {
+        id: d.id,
+        title: home && createdBy !== me.userId ? `${users.get(createdBy) || createdBy}'s home` : d.attributes.title || d.id,
+        tags: d.attributes.tags || [],
+        tabs: (d.attributes.content?.tabs || []).map((t: any) => ({ id: t.localIdentifier, title: t.title })),
+        createdBy,
+        canShare: (d.meta?.permissions || []).includes("SHARE"),
+      };
+    });
+    // the publisher's dashboards are the official ones; anything else the user sees is theirs or shared with them
+    const publisher = PUBLISHER || all.find((d) => d.id === cfg.defaultDashboard)?.createdBy;
+    const sharing = async (d: Dashboard) => {
+      const p = await gd(`/api/v1/actions/workspaces/${cfg.workspace}/analyticalDashboards/${d.id}/permissions`).catch(() => null);
+      if (!p) return undefined;
+      const others = (p.users || []).filter((u: any) => u.id !== me.userId).length + (p.userGroups || []).length + (p.rules || []).length;
+      return { others, toMe: (p.users || []).some((u: any) => u.id === me.userId) || (p.userGroups || []).length + (p.rules || []).length > 0 };
+    };
+    const ownHome = all.find((d) => d.tags.includes(HOME_TAG) && d.createdBy === me.userId);
+    setHomeShared(ownHome ? ((await sharing(ownHome))?.others ?? 0) > 0 : null);
+    const list = await Promise.all(
+      all
+        .filter((d) => !(d.tags.includes(HOME_TAG) && d.createdBy === me.userId)) // own home: "My home"
+        .map(async (d): Promise<Dashboard | null> => {
+          if (d.createdBy === me.userId) return { ...d, group: "mine", private: ((await sharing(d))?.others ?? 0) === 0 };
+          if (d.createdBy && d.createdBy !== publisher) {
+            // a viewer sees only what was shared with them; an admin (can share) sees everything, so check the grants
+            if (d.canShare) {
+              const s = await sharing(d);
+              if (s && !s.toMe) return null;
+            }
+            return { ...d, group: "shared" };
+          }
+          return d.tags.includes(HOME_TAG) ? null : { ...d, group: "official" };
+        }),
+    );
+    const visible = (list.filter(Boolean) as Dashboard[]).sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }));
+    setDashboards(visible);
+    setCurrent((cur) =>
+      [HOME, BRIEFING, SHEETS_SUMMARY].includes(cur) || visible.some((d) => d.id === cur)
+        ? cur
+        : visible.find((d) => d.id === cfg.defaultDashboard)?.id || visible[0]?.id || "",
+    );
+  };
+
   useEffect(() => {
-    gd(`/api/v1/entities/workspaces/${cfg.workspace}/analyticalDashboards?size=200`)
-      .then((r) => {
-        const list: Dashboard[] = r.data
-          .map((d: any) => ({
-            id: d.id,
-            title: d.attributes.title || d.id,
-            tags: d.attributes.tags || [],
-            tabs: (d.attributes.content?.tabs || []).map((t: any) => ({ id: t.localIdentifier, title: t.title })),
-          }))
-          // personal home pages are opened from "My home" (an admin would otherwise see everyone's)
-          .filter((d: Dashboard) => !d.tags.includes(HOME_TAG))
-          .sort((a: Dashboard, b: Dashboard) => a.title.localeCompare(b.title, undefined, { numeric: true }));
-        setDashboards(list);
-        setCurrent((cur) => ([HOME, BRIEFING, SHEETS_SUMMARY].includes(cur) || list.some((d) => d.id === cur) ? cur : list.find((d) => d.id === cfg.defaultDashboard)?.id || list[0]?.id || ""));
-      })
-      .catch((e) => setError(e.message));
+    loadDashboards().catch((e) => setError(e.message));
     const onHash = () => setCurrent(fromHash());
     window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
+    // "Save as new", save or share inside the embedded dashboard: refresh the lists
+    const onMessage = (e: MessageEvent) => {
+      const name: string = e.data?.gdc?.event?.name || "";
+      if (e.origin === cfg.host && /saved|created|copied|shared|permissions/i.test(name)) loadDashboards().catch(() => {});
+    };
+    window.addEventListener("message", onMessage);
+    return () => {
+      window.removeEventListener("hashchange", onHash);
+      window.removeEventListener("message", onMessage);
+    };
   }, []);
 
   useEffect(() => {
@@ -126,6 +183,7 @@ function Portal({ cfg }: { cfg: AppConfig }) {
         <div className="nav-label">Personal</div>
         <button className={`nav-item ${current === HOME ? "active" : ""}`} onClick={() => setCurrent(HOME)}>
           ★ My home
+          {homeShared !== null && <span className={`nav-badge ${homeShared ? "shared" : ""}`}>{homeShared ? "Shared" : "Private"}</span>}
         </button>
         {dashboards.some((d) => d.tags.includes(BRIEFING_TAG)) && (
           <button className={`nav-item ${current === BRIEFING ? "active" : ""}`} onClick={() => setCurrent(BRIEFING)}>
@@ -139,7 +197,30 @@ function Portal({ cfg }: { cfg: AppConfig }) {
           </button>
         )}
         {dashboards
-          .filter((d) => !d.tags.includes(SHEETS_TAG))
+          .filter((d) => d.group === "official" && !d.tags.includes(SHEETS_TAG))
+          .map((d) => (
+            <button key={d.id} className={`nav-item ${d.id === current ? "active" : ""}`} onClick={() => setCurrent(d.id)}>
+              {d.title}
+            </button>
+          ))}
+        {dashboards.some((d) => d.group === "mine") && (
+          <div className="nav-label">
+            My dashboards
+            <button className="nav-refresh" title="Refresh after saving or sharing" onClick={() => loadDashboards().catch(() => {})}>
+              ↻
+            </button>
+          </div>
+        )}
+        {dashboards
+          .filter((d) => d.group === "mine")
+          .map((d) => (
+            <button key={d.id} className={`nav-item ${d.id === current ? "active" : ""}`} onClick={() => setCurrent(d.id)}>
+              {d.title} <span className={`nav-badge ${d.private ? "" : "shared"}`}>{d.private ? "Private" : "Shared"}</span>
+            </button>
+          ))}
+        {dashboards.some((d) => d.group === "shared") && <div className="nav-label">Shared with me</div>}
+        {dashboards
+          .filter((d) => d.group === "shared")
           .map((d) => (
             <button key={d.id} className={`nav-item ${d.id === current ? "active" : ""}`} onClick={() => setCurrent(d.id)}>
               {d.title}
@@ -190,6 +271,7 @@ function Portal({ cfg }: { cfg: AppConfig }) {
               setEditing(false);
               setHomeVersion((v) => v + 1);
               home.reload();
+              loadDashboards().catch(() => {});
             }}
           />
         )}
