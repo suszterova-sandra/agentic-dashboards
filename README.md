@@ -5,6 +5,7 @@ Each dashboard is an **iframe**, with an **agentic summary** on top of it and Go
 On top of that:
 
 - **Tabs as dashboards:** dashboards with one tag appear as a single page with tabs. Each user gets only the tabs (dashboards) shared with them, plus one AI summary across those tabs.
+- **View as:** a menu in the nav switches between users added by API token (personas kept in this browser), or opens a user in a new tab. Each tab can show a different user. Demo users from the repository secret `GD_VIEW_TOKENS` are listed for every visitor and offered on the sign-in page. Their tokens end up in the public site, so give those users view access to a few dashboards only. Users with only VIEW permission get no *My home* and no AI panels.
 - **Private and shared dashboards:** the nav has *My dashboards* and *Shared with me* sections. *My dashboards* lists what the user saved, such as *Save as new* copies or their home, each labelled Private or Shared. *Shared with me* lists what colleagues shared with the user. Sharing uses GoodData's own Share dialog inside the embedded dashboard.
 - **My home (self-service):** each user builds a personal page from a catalog of visualizations: pick, drag to reorder, choose a width, save.
 - **Today's briefing:** one AI summary across a group of dashboards, which puts three things to focus on at the top.
