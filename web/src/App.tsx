@@ -18,6 +18,11 @@ const BRIEFING = "briefing";
 // dashboards with this tag get one shared "today's briefing" (VITE_GD_BRIEFING_TAG, default the catalog tag)
 const BRIEFING_TAG = import.meta.env.VITE_GD_BRIEFING_TAG || CATALOG_TAG;
 
+// "tabs as dashboards": dashboards with this tag are shown as the tabs of one page; each user gets the
+// sheets shared with them (VITE_GD_SHEETS_TAG)
+const SHEETS_TAG = import.meta.env.VITE_GD_SHEETS_TAG || "Loyalty Program";
+const SHEETS_SUMMARY = "sheets-summary";
+
 const APP_TITLE = import.meta.env.VITE_APP_TITLE || "Agentic Dashboards";
 const INITIALS = APP_TITLE.split(/\s+/).map((w: string) => w[0]).join("").slice(0, 2).toUpperCase();
 
@@ -69,7 +74,7 @@ function Portal({ cfg }: { cfg: AppConfig }) {
           .filter((d: Dashboard) => !d.tags.includes(HOME_TAG))
           .sort((a: Dashboard, b: Dashboard) => a.title.localeCompare(b.title, undefined, { numeric: true }));
         setDashboards(list);
-        setCurrent((cur) => ([HOME, BRIEFING].includes(cur) || list.some((d) => d.id === cur) ? cur : list.find((d) => d.id === cfg.defaultDashboard)?.id || list[0]?.id || ""));
+        setCurrent((cur) => ([HOME, BRIEFING, SHEETS_SUMMARY].includes(cur) || list.some((d) => d.id === cur) ? cur : list.find((d) => d.id === cfg.defaultDashboard)?.id || list[0]?.id || ""));
       })
       .catch((e) => setError(e.message));
     const onHash = () => setCurrent(fromHash());
@@ -86,6 +91,10 @@ function Portal({ cfg }: { cfg: AppConfig }) {
   const [homeVersion, setHomeVersion] = useState(0);
   const dash: Dashboard | undefined =
     current === HOME ? (home.home ? { id: home.home.id, title: "My home", tags: [HOME_TAG], tabs: [] } : undefined) : dashboards.find((d) => d.id === current);
+
+  const sheets = dashboards.filter((d) => d.tags.includes(SHEETS_TAG)).sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
+  const inSheets = current === SHEETS_SUMMARY || sheets.some((s) => s.id === current);
+  const toggleChat = () => (chatbot.isOpen ? chatbot.close() : chatbot.open());
 
   // the assistant answers with the open dashboard as context
   useEffect(() => {
@@ -124,11 +133,18 @@ function Portal({ cfg }: { cfg: AppConfig }) {
           </button>
         )}
         <div className="nav-label">Dashboards</div>
-        {dashboards.map((d) => (
-          <button key={d.id} className={`nav-item ${d.id === current ? "active" : ""}`} onClick={() => setCurrent(d.id)}>
-            {d.title}
+        {sheets.length > 0 && (
+          <button className={`nav-item ${inSheets ? "active" : ""}`} onClick={() => setCurrent(sheets[0].id)}>
+            ▦ {SHEETS_TAG} <span className="nav-count">{sheets.length}</span>
           </button>
-        ))}
+        )}
+        {dashboards
+          .filter((d) => !d.tags.includes(SHEETS_TAG))
+          .map((d) => (
+            <button key={d.id} className={`nav-item ${d.id === current ? "active" : ""}`} onClick={() => setCurrent(d.id)}>
+              {d.title}
+            </button>
+          ))}
       </aside>
       <main className="content">
         {error && <div className="error-box">{error}</div>}
@@ -142,6 +158,27 @@ function Portal({ cfg }: { cfg: AppConfig }) {
           />
         )}
         {current === BRIEFING && <TagBriefing ws={cfg.workspace} tag={BRIEFING_TAG} onOpen={setCurrent} />}
+        {inSheets && (
+          <>
+            <div className="page-head">
+              <h1>{SHEETS_TAG}</h1>
+              <button className={`ai-top-btn ${chatbot.isOpen ? "on" : ""}`} onClick={toggleChat}>
+                ✦ AI Assistant
+              </button>
+            </div>
+            <div className="sheet-tabs" role="tablist">
+              {sheets.map((s) => (
+                <button key={s.id} role="tab" aria-selected={s.id === current} className={`sheet-tab ${s.id === current ? "on" : ""}`} onClick={() => setCurrent(s.id)}>
+                  {s.title}
+                </button>
+              ))}
+              <button role="tab" aria-selected={current === SHEETS_SUMMARY} className={`sheet-tab ai ${current === SHEETS_SUMMARY ? "on" : ""}`} onClick={() => setCurrent(SHEETS_SUMMARY)}>
+                ✦ Summary of all sheets
+              </button>
+            </div>
+          </>
+        )}
+        {current === SHEETS_SUMMARY && <TagBriefing ws={cfg.workspace} tag={SHEETS_TAG} onOpen={setCurrent} title="Summary of all sheets" hideHeading />}
         {editing && current === HOME && home.catalog && home.profile && (
           <MyHomeEditor
             ws={cfg.workspace}
@@ -158,7 +195,7 @@ function Portal({ cfg }: { cfg: AppConfig }) {
         )}
         {dash && current !== BRIEFING && !(editing && current === HOME) && (
           <>
-            {current !== HOME && (
+            {current !== HOME && !inSheets && (
               <div className="page-head">
                 <h1>{dash.title}</h1>
                 <button className={`ai-top-btn ${chatbot.isOpen ? "on" : ""}`} onClick={() => (chatbot.isOpen ? chatbot.close() : chatbot.open())}>

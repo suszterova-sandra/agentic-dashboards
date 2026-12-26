@@ -9,7 +9,20 @@ const inline = (t: string) => markdown(t).replace(/^<p>|<\/p>$/g, "");
  * Briefing over a group of dashboards (every dashboard with the same tag): GoodData writes the three things
  * to focus on today from all their visualizations in one AI summary call.
  */
-export function TagBriefing({ ws, tag, onOpen }: { ws: string; tag: string; onOpen: (dashboardId: string) => void }) {
+export function TagBriefing({
+  ws,
+  tag,
+  onOpen,
+  title = "Today's briefing",
+  hideHeading = false,
+}: {
+  ws: string;
+  tag: string;
+  onOpen: (dashboardId: string) => void;
+  title?: string;
+  /** the page already has a heading (sheets view): show only the actions row */
+  hideHeading?: boolean;
+}) {
   const [data, setData] = useState<Briefing | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [regen, setRegen] = useState(0);
@@ -38,10 +51,12 @@ export function TagBriefing({ ws, tag, onOpen }: { ws: string; tag: string; onOp
 
   return (
     <>
-      <div className="page-head">
+      <div className={`page-head ${hideHeading ? "compact" : ""}`}>
         <div>
-          <h1>Today's briefing</h1>
-          <div className="muted small">All dashboards tagged "{tag}" · one AI summary across them</div>
+          {!hideHeading && <h1>{title}</h1>}
+          <div className="muted small">
+            {hideHeading ? `${title}: ` : ""}all dashboards tagged "{tag}" that you can open · one AI summary across them
+          </div>
         </div>
         <div className="page-head-actions">
           {!loading && (
