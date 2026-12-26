@@ -43,6 +43,8 @@ export interface Catalog {
   templateId: string;
   templateTitle: string;
   templateKeys: HomeItem[];
+  /** Widgets left out because their visualization is not shared with this user. */
+  restricted: number;
   templateFilterContext?: string;
 }
 
@@ -85,6 +87,7 @@ export async function loadCatalog(ws: string, fallbackTemplate: string): Promise
   if (template && !sources.includes(template)) sources.unshift(template);
 
   const items: CatalogItem[] = [];
+  let restricted = 0;
   for (const d of sources) {
     const content = d.attributes.content || (await gd(`/api/v1/entities/workspaces/${ws}/analyticalDashboards/${d.id}`)).data.attributes.content;
     for (const tab of tabsOf(content)) {
@@ -92,13 +95,27 @@ export async function loadCatalog(ws: string, fallbackTemplate: string): Promise
         for (const item of section.items || []) {
           const w = item.widget;
           if (!w || (w.type !== "insight" && w.type !== "visualizationSwitcher")) continue;
+          // only what this user may see: with restricted visibility a dashboard can't reference a hidden visualization
+          let widget = w;
+          if (w.type === "insight" && !vizTitles.has(w.insight?.identifier?.id)) {
+            restricted++;
+            continue;
+          }
+          if (w.type === "visualizationSwitcher") {
+            const visible = (w.visualizations || []).filter((v: any) => vizTitles.has(v.insight?.identifier?.id));
+            if (!visible.length) {
+              restricted++;
+              continue;
+            }
+            if (visible.length < w.visualizations.length) widget = { ...w, visualizations: visible };
+          }
           items.push({
             key: `${d.id}:${w.localIdentifier}`,
             title: widgetTitle(w, vizTitles),
             source: tab.title ? `${d.attributes.title} · ${tab.title}` : d.attributes.title,
             dashboardId: d.id,
             kind: w.type,
-            widget: w,
+            widget,
             size: { gridWidth: item.size?.xl?.gridWidth || 6, gridHeight: item.size?.xl?.gridHeight || 22 },
           });
         }
@@ -115,6 +132,7 @@ export async function loadCatalog(ws: string, fallbackTemplate: string): Promise
     templateId: template?.id || "",
     templateTitle: template?.attributes.title || "",
     templateKeys,
+    restricted,
     templateFilterContext: templateContent?.filterContextRef?.identifier?.id || firstTab?.filterContext,
   };
 }

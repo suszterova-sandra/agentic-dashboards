@@ -109,7 +109,9 @@ export function MyHomeEditor({
       <div className="he-body">
         <div className="he-catalog">
           <input className="he-search" placeholder={`Search ${catalog.items.length} visualizations…`} value={query} onChange={(e) => setQuery(e.target.value)} />
-          <div className="muted small he-hint">From the dashboards tagged "{CATALOG_TAG}" that you can open.</div>
+          <div className="muted small he-hint">From the dashboards tagged "{CATALOG_TAG}" that you can open.
+            {catalog.restricted > 0 && ` ${catalog.restricted} more are not shared with you, so they are not listed.`}
+          </div>
           {groups.map(([source, list]) => (
             <div key={source} className="he-group">
               <div className="nav-label dark">{source}</div>
