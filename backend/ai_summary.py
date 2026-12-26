@@ -1,6 +1,6 @@
 """AI summaries from a backend: per dashboard tab, and one briefing across every dashboard with a tag.
 
-    python3 backend/ai_summary.py --dashboard eco_executive_pulse            # one summary per tab
+    python3 backend/ai_summary.py --dashboard eco_executive_pulse_t0         # one summary per tab
     python3 backend/ai_summary.py --tag "Ecommerce Loyalty Suite"            # briefing across the tagged dashboards
     python3 backend/ai_summary.py --tag "Ecommerce Loyalty Suite" --out briefing.json
 
