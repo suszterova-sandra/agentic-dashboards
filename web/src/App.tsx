@@ -263,6 +263,7 @@ function Portal({ cfg }: { cfg: AppConfig }) {
           <div className="page-head">
             <h1>{currentGroup}</h1>
             <div className="page-head-actions">
+              {members.length > 1 && (
               <div className="tab-switch" role="tablist" aria-label={`${currentGroup}: tabs`}>
                 {members.map((m) => (
                   <button key={m.id} role="tab" aria-selected={m.id === current} className={m.id === current ? "on" : ""} onClick={() => setCurrent(m.id)}>
@@ -281,6 +282,7 @@ function Portal({ cfg }: { cfg: AppConfig }) {
                   </button>
                 )}
               </div>
+              )}
               <button className={`ai-top-btn ${chatbot.isOpen ? "on" : ""}`} onClick={toggleChat}>
                 ✦ AI Assistant
               </button>
