@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { STATIC, dashboardUrl, detectAuth, gd, getAuth, installEmbedHandshake, loadConfig, loginUrl, saveToken, signOut, type AppConfig } from "./api";
+import { STATIC, dashboardUrl, detectAuth, gd, installEmbedHandshake, loadConfig, loginUrl, saveToken, type AppConfig } from "./api";
 import { AgenticSummary } from "./AgenticSummary";
 import { ChatbotProvider, useChatbot } from "./Chatbot";
 import { CATALOG_TAG, HOME_TAG, currentProfile, homeId } from "./home";
 import { TagBriefing } from "./Briefing";
 import { MyHomeEditor, useMyHome } from "./MyHome";
+import { ViewAs } from "./ViewAs";
 
 interface Dashboard {
   id: string;
@@ -180,18 +181,7 @@ function Portal({ cfg }: { cfg: AppConfig }) {
             <div className="muted small">{cfg.workspace}</div>
           </div>
         </div>
-        {STATIC && getAuth()?.kind === "token" && (
-          <button
-            className="nav-signout"
-            onClick={() => {
-              signOut();
-              location.reload();
-            }}
-          >
-            Sign out
-          </button>
-        )}
-        {home.profile && <div className="nav-user">Signed in as <b>{home.profile.name}</b></div>}
+        {STATIC ? <ViewAs profile={home.profile ?? null} /> : home.profile && <div className="nav-user">Signed in as <b>{home.profile.name}</b></div>}
         <div className="nav-label">Personal</div>
         <button className={`nav-item ${current === HOME ? "active" : ""}`} onClick={() => setCurrent(HOME)}>
           ★ My home

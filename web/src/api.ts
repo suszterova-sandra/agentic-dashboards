@@ -24,28 +24,97 @@ export class GdError extends Error {
 
 export type Auth = { kind: "token"; token: string } | { kind: "session" };
 const TOKEN_KEY = "gdApiToken";
+const PERSONAS_KEY = "gdPersonas";
+const SESSION = "__session__"; // "use my GoodData login" as the active choice
 let auth: Auth | null = null;
 
 export const getAuth = () => auth;
 
-/** Static mode: a saved token if it still works, else a GoodData login session in this browser, else null. */
+/** A user the visitor can view the app as: their API token, kept in this browser only. */
+export interface Persona {
+  userId: string;
+  name: string;
+  token: string;
+}
+
+export const listPersonas = (): Persona[] => {
+  try {
+    return JSON.parse(localStorage.getItem(PERSONAS_KEY) || "[]");
+  } catch {
+    return [];
+  }
+};
+const savePersonas = (list: Persona[]) => localStorage.setItem(PERSONAS_KEY, JSON.stringify(list));
+
+// The active choice lives per browser tab (sessionStorage), so each tab can view the app as someone else;
+// localStorage keeps the last choice for new tabs.
+const activeChoice = () => sessionStorage.getItem(TOKEN_KEY) || localStorage.getItem(TOKEN_KEY);
+const setActive = (value: string) => {
+  sessionStorage.setItem(TOKEN_KEY, value);
+  localStorage.setItem(TOKEN_KEY, value);
+};
+
+/** Static mode: the tab's chosen persona if its token still works, else a GoodData login session, else null. */
 export async function detectAuth(): Promise<Auth | null> {
-  const saved = localStorage.getItem(TOKEN_KEY);
-  if (saved && (await profile({ kind: "token", token: saved }))) return (auth = { kind: "token", token: saved });
-  if (saved) localStorage.removeItem(TOKEN_KEY);
+  // ?as=<userId> opens a tab as that persona
+  const url = new URL(window.location.href);
+  const as = url.searchParams.get("as");
+  if (as) {
+    const p = listPersonas().find((x) => x.userId === as);
+    sessionStorage.setItem(TOKEN_KEY, p ? p.token : SESSION);
+    url.searchParams.delete("as");
+    history.replaceState(null, "", url.toString());
+  }
+  const saved = activeChoice();
+  if (saved && saved !== SESSION) {
+    if (await profile({ kind: "token", token: saved })) {
+      // a token signed in before personas existed: list it too
+      if (!listPersonas().some((x) => x.token === saved)) await saveToken(saved);
+      return (auth = { kind: "token", token: saved });
+    }
+    sessionStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(TOKEN_KEY);
+  }
   if (await profile({ kind: "session" })) return (auth = { kind: "session" });
   return (auth = null);
 }
 
+/** Checks the token, remembers it as a persona (named from GoodData) and makes it this tab's user. */
 export async function saveToken(token: string): Promise<boolean> {
   const a: Auth = { kind: "token", token: token.trim() };
-  if (!(await profile(a))) return false;
-  localStorage.setItem(TOKEN_KEY, a.token);
+  const p = await profile(a);
+  if (!p) return false;
+  const u = await fetch(`${STATIC_CONFIG.host}/api/v1/entities/users/${encodeURIComponent(p.userId)}`, { headers: authHeaders(a) })
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null);
+  const at = u?.data?.attributes || {};
+  const name = [at.firstname, at.lastname].filter(Boolean).join(" ") || at.email || p.name || p.userId;
+  savePersonas([...listPersonas().filter((x) => x.userId !== p.userId), { userId: p.userId, name, token: a.token }]);
+  setActive(a.token);
   auth = a;
   return true;
 }
 
+/** Make a saved persona (or null = the GoodData login) this tab's user; the caller reloads. */
+export function switchPersona(userId: string | null) {
+  const p = userId ? listPersonas().find((x) => x.userId === userId) : null;
+  setActive(p ? p.token : SESSION);
+}
+
+export function removePersona(userId: string) {
+  const p = listPersonas().find((x) => x.userId === userId);
+  savePersonas(listPersonas().filter((x) => x.userId !== userId));
+  if (p && activeChoice() === p.token) {
+    sessionStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(TOKEN_KEY);
+  }
+}
+
+/** Forget this tab's token (and its persona); with a GoodData login, the next load uses that login. */
 export function signOut() {
+  const t = activeChoice();
+  if (t) savePersonas(listPersonas().filter((x) => x.token !== t));
+  sessionStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(TOKEN_KEY);
   auth = null;
 }
