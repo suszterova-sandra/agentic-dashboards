@@ -64,9 +64,11 @@ export function TagBriefing({
               ↻ Regenerate
             </button>
           )}
-          <button className={`ai-top-btn ${chatbot.isOpen ? "on" : ""}`} onClick={() => (chatbot.isOpen ? chatbot.close() : chatbot.open())}>
-            ✦ AI Assistant
-          </button>
+          {!hideHeading && (
+            <button className={`ai-top-btn ${chatbot.isOpen ? "on" : ""}`} onClick={() => (chatbot.isOpen ? chatbot.close() : chatbot.open())}>
+              ✦ AI Assistant
+            </button>
+          )}
         </div>
       </div>
 
