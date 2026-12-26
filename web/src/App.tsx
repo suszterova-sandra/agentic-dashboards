@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { STATIC, dashboardUrl, detectAuth, gd, getAuth, installEmbedHandshake, loadConfig, loginUrl, saveToken, signOut, type AppConfig } from "./api";
 import { AgenticSummary } from "./AgenticSummary";
 import { ChatbotProvider, useChatbot } from "./Chatbot";
-import { CATALOG_TAG, HOME_TAG, currentProfile } from "./home";
+import { CATALOG_TAG, HOME_TAG, currentProfile, homeId } from "./home";
 import { TagBriefing } from "./Briefing";
 import { MyHomeEditor, useMyHome } from "./MyHome";
 
@@ -78,11 +78,12 @@ function Portal({ cfg }: { cfg: AppConfig }) {
     );
     const all: Dashboard[] = r.data.map((d: any) => {
       const createdBy = d.relationships?.createdBy?.data?.id;
-      const home = (d.attributes.tags || []).includes(HOME_TAG);
+      // a personal home is the dashboard myhome_<creator>; "Save as new" copies keep the tag but are ordinary dashboards
+      const home = !!createdBy && d.id === homeId(createdBy);
       return {
         id: d.id,
         title: home && createdBy !== me.userId ? `${users.get(createdBy) || createdBy}'s home` : d.attributes.title || d.id,
-        tags: d.attributes.tags || [],
+        tags: (d.attributes.tags || []).filter((t: string) => home || t !== HOME_TAG),
         tabs: (d.attributes.content?.tabs || []).map((t: any) => ({ id: t.localIdentifier, title: t.title })),
         createdBy,
         canShare: (d.meta?.permissions || []).includes("SHARE"),
@@ -138,6 +139,17 @@ function Portal({ cfg }: { cfg: AppConfig }) {
       window.removeEventListener("message", onMessage);
     };
   }, []);
+
+  // sharing or "Save as new" inside GoodData's own dialogs sends no event the app can rely on:
+  // refresh the lists whenever the user moves to another page
+  const firstNav = useRef(true);
+  useEffect(() => {
+    if (firstNav.current) {
+      firstNav.current = false;
+      return;
+    }
+    loadDashboards().catch(() => {});
+  }, [current]);
 
   useEffect(() => {
     if (current && fromHash() !== current) history.replaceState(null, "", `#/${current}`);
