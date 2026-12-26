@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { dashboardSummary, fmtValue, keyDrivers, latestQuarters, matchMetric, workspaceMetrics, type KdaResult, type Metric, type ParsedSummary } from "./agentic";
+import { aiErrorMessage, dashboardSummary, fmtValue, keyDrivers, latestQuarters, matchMetric, workspaceMetrics, type KdaResult, type Metric, type ParsedSummary } from "./agentic";
 import { markdown } from "./markdown";
 import { useChatbot } from "./Chatbot";
 
@@ -50,7 +50,7 @@ export function AgenticSummary({
     setKda({ status: "idle" });
     dashboardSummary(ws, dashboardId, regen > 0, tab)
       .then((s) => live && setSummary(s))
-      .catch((e) => live && setError(e.status >= 500 ? "GoodData's AI service did not answer this time. Try Regenerate in a moment." : e.message));
+      .catch((e) => live && setError(aiErrorMessage(e)));
     workspaceMetrics(ws).then((m) => live && setMetrics(m)).catch(() => {});
     latestQuarters(ws).then((p) => live && setPeriodLabel(`${p.analyzed.label} vs ${p.reference.label}`));
     return () => {

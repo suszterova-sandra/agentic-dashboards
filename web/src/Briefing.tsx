@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { tagBriefing, type Briefing } from "./agentic";
+import { aiErrorMessage, tagBriefing, type Briefing } from "./agentic";
 import { markdown } from "./markdown";
 import { useChatbot } from "./Chatbot";
 
@@ -22,7 +22,7 @@ export function TagBriefing({ ws, tag, onOpen }: { ws: string; tag: string; onOp
     setError(null);
     tagBriefing(ws, tag, regen > 0)
       .then((b) => live && setData(b))
-      .catch((e) => live && setError(e.status >= 500 ? "GoodData's AI service did not answer this time. Try Regenerate in a moment." : e.message));
+      .catch((e) => live && setError(aiErrorMessage(e)));
     return () => {
       live = false;
     };

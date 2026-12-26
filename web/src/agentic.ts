@@ -399,3 +399,11 @@ export function fmtValue(metricId = "", v: number | undefined) {
   const s = a >= 1e9 ? `${(a / 1e9).toFixed(1)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(1)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(a >= 1e5 ? 0 : 1)}K` : COUNT.test(metricId) ? Math.round(a).toLocaleString() : a.toFixed(a < 10 ? 2 : 0);
   return `${v < 0 ? "−" : ""}${s}`;
 }
+
+/** A readable message for a failed AI call: GoodData answers 404 when the user lacks the AI permission. */
+export function aiErrorMessage(e: any): string {
+  if (e?.status === 404 || e?.status === 403)
+    return "AI summaries are not enabled for your account. A workspace admin can give you the \"Use AI Assistant\" permission (USE_AI_ASSISTANT).";
+  if (e?.status >= 500) return "GoodData's AI service did not answer this time. Try Regenerate in a moment.";
+  return e?.message || String(e);
+}
