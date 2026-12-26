@@ -198,7 +198,7 @@ function Portal({ cfg }: { cfg: AppConfig }) {
     return (
       <button key={d.id} className={`nav-item ${(g ? g === currentGroup : d.id === current) ? "active" : ""}`} onClick={() => setCurrent(d.id)}>
         {g || d.title}
-        {g && <span className="nav-count">{dashboards.filter((x) => groupOf(x) === g).length}</span>}
+        {g && dashboards.filter((x) => groupOf(x) === g).length > 1 && <span className="nav-count">{dashboards.filter((x) => groupOf(x) === g).length}</span>}
         {badge}
       </button>
     );
