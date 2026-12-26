@@ -84,7 +84,7 @@ export async function saveToken(token: string): Promise<boolean> {
   const a: Auth = { kind: "token", token: token.trim() };
   const p = await profile(a);
   if (!p) return false;
-  const u = await fetch(`${STATIC_CONFIG.host}/api/v1/entities/users/${encodeURIComponent(p.userId)}`, { headers: authHeaders(a) })
+  const u = await fetch(`${STATIC_CONFIG.host}/api/v1/entities/users/${encodeURIComponent(p.userId)}`, { cache: "no-store", headers: authHeaders(a) })
     .then((r) => (r.ok ? r.json() : null))
     .catch(() => null);
   const at = u?.data?.attributes || {};
@@ -123,7 +123,8 @@ export function signOut() {
 export const loginUrl = () => `${STATIC_CONFIG.host}/appLogin?redirectTo=${encodeURIComponent(window.location.href)}`;
 
 function profile(a: Auth) {
-  return fetch(`${STATIC_CONFIG.host}/api/v1/profile`, { ...authInit(a), redirect: "manual", headers: { Accept: "application/json", ...authHeaders(a) } })
+  // no-store: the profile URL is the same for every user, and a cached answer would name the previous one
+  return fetch(`${STATIC_CONFIG.host}/api/v1/profile`, { ...authInit(a), cache: "no-store", redirect: "manual", headers: { Accept: "application/json", ...authHeaders(a) } })
     .then((r) => (r.ok ? r.json() : null))
     .then((p) => (p?.userId ? p : null))
     .catch(() => null);
@@ -137,6 +138,8 @@ const authInit = (a: Auth | null): RequestInit => (a?.kind === "session" ? { cre
 export async function gd<T = any>(path: string, init: RequestInit = {}): Promise<T> {
   const url = STATIC ? STATIC_CONFIG.host + path : "/gd" + path;
   const res = await fetch(url, {
+    // answers differ per user while URLs don't: never reuse one cached for another user (View as)
+    cache: "no-store",
     ...init,
     ...(STATIC ? authInit(auth) : {}),
     headers: {
