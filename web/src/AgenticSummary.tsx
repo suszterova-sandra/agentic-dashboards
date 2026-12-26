@@ -13,7 +13,21 @@ type KdaState = { status: "idle" | "loading" | "done" | "error"; metric?: Metric
  * Agentic summary above the embedded dashboard: GoodData's AI dashboard summary in three sections
  * (Summary / Key points / Areas to watch). Clicking a key point runs key driver analysis for its metric.
  */
-export function AgenticSummary({ ws, dashboardId, dashboardTitle, openUrl }: { ws: string; dashboardId: string; dashboardTitle: string; openUrl: string }) {
+export function AgenticSummary({
+  ws,
+  dashboardId,
+  dashboardTitle,
+  openUrl,
+  tabs = [],
+}: {
+  ws: string;
+  dashboardId: string;
+  dashboardTitle: string;
+  openUrl: string;
+  tabs?: { id: string; title: string }[];
+}) {
+  // one summary per tab: GoodData's summary API takes a tabId
+  const [tab, setTab] = useState<string | undefined>(tabs[0]?.id);
   const [open, setOpen] = useState(() => localStorage.getItem("agenticSummaryOpen") !== "0");
   const toggle = () =>
     setOpen((o) => {
@@ -34,7 +48,7 @@ export function AgenticSummary({ ws, dashboardId, dashboardTitle, openUrl }: { w
     setSummary(null);
     setError(null);
     setKda({ status: "idle" });
-    dashboardSummary(ws, dashboardId, regen > 0)
+    dashboardSummary(ws, dashboardId, regen > 0, tab)
       .then((s) => live && setSummary(s))
       .catch((e) => live && setError(e.status >= 500 ? "GoodData's AI service did not answer this time. Try Regenerate in a moment." : e.message));
     workspaceMetrics(ws).then((m) => live && setMetrics(m)).catch(() => {});
@@ -42,7 +56,7 @@ export function AgenticSummary({ ws, dashboardId, dashboardTitle, openUrl }: { w
     return () => {
       live = false;
     };
-  }, [ws, dashboardId, regen]);
+  }, [ws, dashboardId, regen, tab]);
 
   // the AI summary takes 10-30 s: show where it is
   const loading = !summary && !error;
@@ -99,9 +113,21 @@ export function AgenticSummary({ ws, dashboardId, dashboardTitle, openUrl }: { w
         </div>
       </div>
 
+      {open && tabs.length > 1 && (
+        <div className="ag-tabs" role="tablist" aria-label="Summarize tab">
+          <span className="muted small">Summarize tab:</span>
+          {tabs.map((t) => (
+            <button key={t.id} role="tab" aria-selected={t.id === tab} className={`ag-tab ${t.id === tab ? "on" : ""}`} onClick={() => setTab(t.id)}>
+              {t.title}
+            </button>
+          ))}
+        </div>
+      )}
+
       {open && (
         <div className="ag-meta muted small">
           {dashboardTitle}
+          {tabs.length > 1 && ` · ${tabs.find((t) => t.id === tab)?.title}`}
           {periodLabel && ` · key drivers compare ${periodLabel}`}
         </div>
       )}

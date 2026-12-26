@@ -45,26 +45,160 @@ export function parseSummary(md: string): Omit<ParsedSummary, "visualizations"> 
 
 const summaries = new Map<string, Promise<ParsedSummary>>();
 
-export function dashboardSummary(ws: string, dashboardId: string, force = false) {
-  const key = `${ws}|${dashboardId}`;
+/** Visualizations tagged NO_AI_TAG are left out of every summary (a way to manage what the AI looks at). */
+export const NO_AI_TAG = "no-ai-summary";
+let excludedP: Promise<string[]> | null = null;
+export const excludedVisualizations = (ws: string) =>
+  (excludedP ??= gd(`/api/v1/entities/workspaces/${ws}/visualizationObjects?size=1000`)
+    .then((r) => r.data.filter((v: any) => (v.attributes.tags || []).includes(NO_AI_TAG)).map((v: any) => v.id as string))
+    .catch(() => []));
+
+// the AI summary occasionally fails with a 5xx under load: retry twice before giving up
+function withRetry<T>(call: () => Promise<T>, attempt = 0): Promise<T> {
+  return call().catch(async (e) => {
+    if (e.status >= 500 && attempt < 2) {
+      await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+      return withRetry(call, attempt + 1);
+    }
+    throw e;
+  });
+}
+
+/** GoodData's AI summary of one dashboard tab (tabId) or, without tabId, of its first tab. */
+export function dashboardSummary(ws: string, dashboardId: string, force = false, tabId?: string) {
+  const key = `${ws}|${dashboardId}|${tabId || ""}`;
   if (force || !summaries.has(key)) {
-    // the AI summary occasionally fails with a 5xx under load: retry twice before giving up
-    const call = (attempt: number): Promise<any> =>
-      gd(`/api/v1/ai/workspaces/${ws}/summary`, {
-        method: "POST",
-        body: JSON.stringify({ dashboardId, formatHint: FORMAT_HINT }),
-      }).catch(async (e) => {
-        if (e.status >= 500 && attempt < 2) {
-          await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
-          return call(attempt + 1);
-        }
-        throw e;
-      });
-    const p = call(0).then((r) => ({ ...parseSummary(r.summary), generatedAt: r.generatedAt, visualizations: r.visualizationsIncluded?.length || 0 }));
+    const p = excludedVisualizations(ws)
+      .then((excludeVisualizations) =>
+        withRetry(() =>
+          gd(`/api/v1/ai/workspaces/${ws}/summary`, {
+            method: "POST",
+            body: JSON.stringify({ dashboardId, formatHint: FORMAT_HINT, ...(tabId ? { tabId } : {}), ...(excludeVisualizations.length ? { excludeVisualizations } : {}) }),
+          }),
+        ),
+      )
+      .then((r: any) => ({ ...parseSummary(r.summary), generatedAt: r.generatedAt, visualizations: r.visualizationsIncluded?.length || 0 }));
     p.catch(() => summaries.delete(key));
     summaries.set(key, p);
   }
   return summaries.get(key)!;
+}
+
+// ------------------------------------------------------------------ briefing across several dashboards
+
+const BRIEFING_HINT = [
+  "You are briefing a loyalty program manager at the start of the day. Structure the answer with exactly these markdown sections and nothing else:",
+  "## Focus today - exactly 3 bullets, most important first. Start each with a short bold title, then what happened with the key figures, then what to do.",
+  "## Summary - 2 to 3 sentences with the headline numbers for the period.",
+  "## Key Insights - 4 to 6 bullets; start each bullet with the metric name in bold, exactly as it is named on the dashboard, followed by its value and change.",
+  "Use **bold** for key figures.",
+].join("\n");
+
+export interface Briefing {
+  focus: string[];
+  summary: string;
+  insights: string[];
+  dashboards: { id: string; title: string; visualizations: number }[];
+  visualizations: number;
+  excluded: number;
+  generatedAt?: string;
+}
+
+const GRANULARITY: Record<string, string> = {
+  "GDC.time.year": "YEAR",
+  "GDC.time.quarter": "QUARTER",
+  "GDC.time.month": "MONTH",
+  "GDC.time.week_us": "WEEK",
+  "GDC.time.date": "DAY",
+};
+
+/** A dashboard's saved date filter, as the filter the visualization would get on that dashboard. */
+function dateFilterFor(fc: any, dateDataSet: any) {
+  const f = (fc?.filters || []).find((x: any) => x.dateFilter && !x.dateFilter.dataSet)?.dateFilter;
+  if (!f || !dateDataSet || f.from === undefined) return [];
+  if (f.type === "absolute") return [{ absoluteDateFilter: { dataset: dateDataSet, from: f.from, to: f.to } }];
+  const granularity = GRANULARITY[f.granularity];
+  return granularity ? [{ relativeDateFilter: { dataset: dateDataSet, granularity, from: Number(f.from), to: Number(f.to) } }] : [];
+}
+
+const briefings = new Map<string, Promise<Briefing>>();
+
+/**
+ * One AI summary over every visualization of the dashboards with a tag (all their tabs), each with its own
+ * dashboard's date filter: POST /api/v1/ai/workspaces/{ws}/summary/visualizations. GoodData reads the data and
+ * writes the "focus today" list in one call, so nothing is collated by hand.
+ */
+export function tagBriefing(ws: string, tag: string, force = false) {
+  const key = `${ws}|${tag}`;
+  if (force || !briefings.has(key)) {
+    const p = (async () => {
+      const [list, excluded] = await Promise.all([gd(`/api/v1/entities/workspaces/${ws}/analyticalDashboards?size=200`), excludedVisualizations(ws)]);
+      const dashboards = list.data
+        .filter((d: any) => (d.attributes.tags || []).includes(tag))
+        .sort((a: any, b: any) => a.attributes.title.localeCompare(b.attributes.title, undefined, { numeric: true }));
+      const seen = new Set<string>();
+      const items: any[] = [];
+      const perDashboard: Briefing["dashboards"] = [];
+      for (const d of dashboards) {
+        const c = d.attributes.content || {};
+        const tabs = c.tabs?.length ? c.tabs : [{ layout: c.layout, filterContextRef: c.filterContextRef }];
+        let count = 0;
+        for (const t of tabs) {
+          const fcId = (t.filterContextRef || c.filterContextRef)?.identifier?.id;
+          const fc = fcId ? (await gd(`/api/v1/entities/workspaces/${ws}/filterContexts/${fcId}`).catch(() => null))?.data.attributes.content : null;
+          for (const section of t.layout?.sections || []) {
+            for (const it of section.items || []) {
+              const w = it.widget;
+              // a switcher shows one visualization at a time: summarize the one it opens with
+              const v = w?.type === "insight" ? w : w?.type === "visualizationSwitcher" ? w.visualizations?.[0] : null;
+              const id = v?.insight?.identifier?.id;
+              if (!id || seen.has(id) || excluded.includes(id)) continue;
+              seen.add(id);
+              count++;
+              const filters = dateFilterFor(fc, v.dateDataSet);
+              items.push(filters.length ? { visualizationId: id, filters } : id);
+            }
+          }
+        }
+        perDashboard.push({ id: d.id, title: d.attributes.title, visualizations: count });
+      }
+      if (!items.length) throw new Error(`No dashboards tagged "${tag}" with visualizations you can open.`);
+      const r: any = await withRetry(() =>
+        gd(`/api/v1/ai/workspaces/${ws}/summary/visualizations`, {
+          method: "POST",
+          body: JSON.stringify({ visualizations: items, filterContext: [], formatHint: BRIEFING_HINT }),
+        }),
+      );
+      const parsed = parseSummary(r.summary || "");
+      const focus = sectionOf(r.summary || "", "focus");
+      return {
+        focus: (focus.length ? focus : parsed.recommendations).slice(0, 3),
+        summary: parsed.summary,
+        insights: parsed.insights,
+        dashboards: perDashboard,
+        visualizations: r.visualizationsIncluded?.length ?? items.length,
+        excluded: r.visualizationsExcluded?.length || 0,
+        generatedAt: r.generatedAt,
+      };
+    })();
+    p.catch(() => briefings.delete(key));
+    briefings.set(key, p);
+  }
+  return briefings.get(key)!;
+}
+
+function sectionOf(md: string, key: string) {
+  const out: string[] = [];
+  let inside = false;
+  for (const line of md.split("\n")) {
+    const h = line.match(/^#{1,4}\s+(.+)$/);
+    if (h) {
+      inside = h[1].toLowerCase().includes(key);
+      continue;
+    }
+    if (inside && line.trim()) out.push(stripBullet(line));
+  }
+  return out.filter(Boolean);
 }
 
 // ------------------------------------------------------------------ metrics: tie a key point to a metric

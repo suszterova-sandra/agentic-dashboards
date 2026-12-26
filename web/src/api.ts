@@ -78,6 +78,7 @@ export async function gd<T = any>(path: string, init: RequestInit = {}): Promise
     },
   });
   if (!res.ok) throw new GdError(res.status, `${res.status} ${(await res.text().catch(() => "")).slice(0, 300)}`);
+  if (res.status === 204) return null as T;
   return res.json();
 }
 
