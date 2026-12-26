@@ -97,11 +97,9 @@ function Portal({ cfg }: { cfg: AppConfig }) {
       };
     });
     // the publisher's dashboards are the official ones; anything else the user sees is theirs or shared with them
-    // (a viewer may not see the default dashboard: then the author of most of what they see)
-    const counts = new Map<string, number>();
-    all.forEach((d) => d.createdBy && d.createdBy !== me.userId && counts.set(d.createdBy, (counts.get(d.createdBy) || 0) + 1));
-    const publisher =
-      PUBLISHER || all.find((d) => d.id === cfg.defaultDashboard)?.createdBy || [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+    // a user who can't open the default dashboard (e.g. a viewer given a few dashboards) has no official list:
+    // everything they see was shared with them
+    const publisher = PUBLISHER || all.find((d) => d.id === cfg.defaultDashboard)?.createdBy;
     const sharing = async (d: Dashboard) => {
       const p = await gd(`/api/v1/actions/workspaces/${cfg.workspace}/analyticalDashboards/${d.id}/permissions`).catch(() => null);
       if (!p) return undefined;
