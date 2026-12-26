@@ -174,6 +174,9 @@ function Portal({ cfg }: { cfg: AppConfig }) {
 
   const canAnalyze = !perms || perms.includes("ANALYZE") || perms.includes("MANAGE");
   const canAI = !perms || perms.includes("USE_AI_ASSISTANT") || perms.includes("MANAGE");
+  useEffect(() => {
+    document.body.classList.toggle("no-ai", !canAI); // the chat launcher sits outside the shell
+  }, [canAI]);
   const sheets = dashboards.filter((d) => d.tags.includes(SHEETS_TAG)).sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
   const inSheets = current === SHEETS_SUMMARY || sheets.some((s) => s.id === current);
   const toggleChat = () => (chatbot.isOpen ? chatbot.close() : chatbot.open());
